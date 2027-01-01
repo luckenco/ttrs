@@ -12,6 +12,7 @@ mod tui;
 pub enum TimesheetTarget {
     Client(String),
     Project(String),
+    Agreement(String),
     All,
 }
 

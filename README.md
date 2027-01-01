@@ -85,21 +85,26 @@ for the invoice typeface. On macOS: `brew install typst` and
 `brew install --cask font-new-computer-modern`. Other commands do not need Typst.
 
 ```sh
+tt timesheet --agreement id:1 --month 2026-12
 tt timesheet --client "Acme" --month 2026-12
 tt timesheet --project website --month 2026-12 --output ~/Timesheets
 tt timesheet --all --month previous --output ~/Timesheets
 ```
 
-Choose one client, one project (names or `id:1`), or `--all`. The default is
-the previous month in your display timezone. Each client with completed work
-gets one A4 PDF in the current directory or `--output` directory. Regenerating
-the same report replaces `2026-12_Acme_Timesheet.pdf` (project-only:
-`2026-12_Acme__website_Timesheet.pdf`). Filenames and PDF references use
-names, not internal IDs. Spaces and punctuation become underscores in filenames.
-Ambiguous, empty or very long filename components get a short suffix derived
-from the name.
-Use separate directories for different workspaces. Empty months print a message
-and leave existing files alone.
+Every PDF covers one agreement for one billing month. Use `--client` or
+`--project` (name or `id:1`) to narrow the selection, or `--all` for the whole
+workspace. These commands skip agreements without completed work. To request
+a specific agreement, including a zero-hour month during its term, use
+`--agreement id:1`. Find agreement IDs with `tt agreement list --all`.
+
+The default is the previous month in your display timezone. Reports go to
+the current directory or `--output`. All selectors use the same filenames,
+such as `2026-12_Acme__website_Timesheet.pdf`. Projects with multiple agreements
+include the agreement name too: `2026-12_Acme__website__Support_Timesheet.pdf`.
+Filenames and PDF references never include internal IDs. Ambiguous, empty or
+very long filename components get a short suffix derived from the name.
+Regenerating the same report replaces it. Use separate directories for
+different workspaces.
 
 Reports use each project's billing timezone, including archived projects and
 replaced agreements. Midnight splits an entry into daily rows, not extra entries.
@@ -107,10 +112,9 @@ Hours are elapsed time, so clock changes can make the displayed wall times diffe
 from the duration. Times are displayed as HH:MM. Entry minutes reconcile to
 the whole minutes of tracked time, without changing the saved timestamps.
 The average is per distinct working date, rounded to the nearest minute.
-Billable time rounds the exact monthly report total once to the nearest half
-hour (15 and 45 minutes round up), never per entry or day. Check that this
-matches your agreement before invoicing. Each project-only report rounds
-independently; use a client report for a combined bill.
+Billable time rounds each agreement's exact monthly total once to the nearest
+half hour (15 and 45 minutes round up), never per entry or day. Check that
+this matches your agreement before invoicing.
 Plans, running timers, prices and fees are excluded. Review scope text before
 sending: it appears in the PDF. Remote exports read completed history per
 agreement, so large histories can take longer. If work changes during a read,
@@ -127,9 +131,10 @@ Optional `~/.config/tt/timesheet.json` (in the same directory as `timezone`):
 
 For a custom layout, copy `src/cli/timesheet.typ` to `~/.config/tt/timesheet.typ`.
 Keep it self-contained: it compiles locally beside a temporary `sheet.json`
-containing just that client's report. The bundled layout repeats the table
+containing just that agreement's report. The bundled layout repeats the table
 heading on each page and keeps the summary with the final row. Templates can
-use `sheet.total`, `sheet.average` and `sheet.billable` (HH:MM).
+use `sheet.project`, `sheet.agreement` and `sheet.timezone` even when `sheet.rows`
+is empty. Times are HH:MM; `sheet.average` is `-` for an empty month.
 
 ### Automatic monthly export on macOS
 

@@ -40,7 +40,7 @@ impl TargetArgs {
 }
 
 #[derive(Args)]
-#[command(group(ArgGroup::new("selection").required(true).args(["client", "project", "all"])))]
+#[command(group(ArgGroup::new("selection").required(true).args(["client", "project", "agreement", "all"])))]
 struct TimesheetArgs {
     /// Client name or id:<number>, across all projects.
     #[arg(short, long)]
@@ -48,7 +48,10 @@ struct TimesheetArgs {
     /// Project name or id:<number>, across all agreements.
     #[arg(short, long)]
     project: Option<String>,
-    /// One PDF per client with completed work.
+    /// One agreement (id:<number>), including months with no completed work.
+    #[arg(short, long)]
+    agreement: Option<String>,
+    /// All agreements with completed work.
     #[arg(long)]
     all: bool,
     /// YYYY-MM, or "previous" relative to the display timezone.
@@ -141,7 +144,7 @@ enum TopCommand {
         #[arg(long)]
         month: Option<String>,
     },
-    /// Export completed work to monthly PDF timesheets using Typst.
+    /// Export one monthly PDF per agreement using Typst.
     Timesheet(TimesheetArgs),
     /// Manage existing reservations. Add them with log.
     Plan {
@@ -554,10 +557,11 @@ impl Command {
             }) => Self::EntryDelete { id, yes },
             Some(TopCommand::Budget { month }) => Self::Budget { month },
             Some(TopCommand::Timesheet(args)) => Self::Timesheet {
-                target: match (args.client, args.project, args.all) {
-                    (Some(client), None, false) => TimesheetTarget::Client(client),
-                    (None, Some(project), false) => TimesheetTarget::Project(project),
-                    (None, None, true) => TimesheetTarget::All,
+                target: match (args.client, args.project, args.agreement) {
+                    (Some(client), None, None) => TimesheetTarget::Client(client),
+                    (None, Some(project), None) => TimesheetTarget::Project(project),
+                    (None, None, Some(agreement)) => TimesheetTarget::Agreement(agreement),
+                    (None, None, None) => TimesheetTarget::All,
                     _ => unreachable!("clap enforces one timesheet selection"),
                 },
                 month: args.month,

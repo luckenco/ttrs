@@ -31,6 +31,9 @@ struct Sheet<'a> {
     sender: &'a [String],
     client: &'a str,
     address: &'a [String],
+    project: &'a str,
+    agreement: &'a str,
+    timezone: &'a str,
     rows: Vec<Row<'a>>,
     days: usize,
     entries: usize,
@@ -67,13 +70,19 @@ pub(super) fn export(
     month: &str,
     output: &Path,
 ) -> Result<(), Error> {
-    let (client_id, project_id) = match target {
-        TimesheetTarget::Client(name) => (Some(app::resolve_client(tracker, &name)?.id()), None),
+    let (client_id, project_id, agreement_id) = match target {
+        TimesheetTarget::Client(name) => {
+            (Some(app::resolve_client(tracker, &name)?.id()), None, None)
+        }
         TimesheetTarget::Project(name) => {
             let project = app::resolve_project(tracker, &name)?;
-            (Some(project.client()), Some(project.id()))
+            (Some(project.client()), Some(project.id()), None)
         }
-        TimesheetTarget::All => (None, None),
+        TimesheetTarget::Agreement(reference) => {
+            let agreement = app::resolve_agreement(tracker, &reference)?;
+            (None, Some(agreement.project()), Some(agreement.id()))
+        }
+        TimesheetTarget::All => (None, None, None),
     };
     let view = tracker.overview().map_err(core_error)?;
     let stamp = tracker.last_stamp().expect("overview sets a read stamp");
@@ -102,83 +111,102 @@ pub(super) fn export(
         if client_id.is_some_and(|id| id != client.id()) {
             continue;
         }
-        let mut segments = Vec::new();
-        let mut entries = 0;
         let projects = view.projects.iter().filter(|p| p.client() == client.id());
-        for project in projects.clone().filter(|p| {
+        let project_files = file_parts(projects.clone().map(model::Project::name));
+        for project in projects.filter(|p| {
             project_id.is_none_or(|id| id == p.id())
                 && p.archived_on().is_none_or(|day| day >= month)
         }) {
             let zone = project.billing_timezone();
             let begin = midnight(month, zone)?;
             let end = midnight(next, zone)?;
-            for agreement in view
+            let mut agreements: Vec<_> = view
                 .agreements
                 .iter()
-                .filter(|a| a.project() == project.id() && a.effective_on() < next)
-            {
-                let work = tracker.entries(agreement.id()).map_err(core_error)?;
+                .filter(|a| a.project() == project.id())
+                .collect();
+            agreements.sort_unstable_by_key(|a| a.effective_on());
+            let agreement_files = file_parts(agreements.iter().map(|a| a.name()));
+            let mut agreements = agreements.into_iter().peekable();
+            while let Some(agreement) = agreements.next() {
+                if agreement.effective_on() >= next {
+                    break;
+                }
+                // Replacement terms take effect at the start of their billing day.
+                if agreements.peek().is_some_and(|a| a.effective_on() <= month)
+                    || agreement_id.is_some_and(|id| id != agreement.id())
+                {
+                    continue;
+                }
+                let mut work = tracker.entries(agreement.id()).map_err(core_error)?;
                 let read = tracker.last_stamp().expect("entries set a read stamp");
                 if read.authority != stamp.authority || read.revision != stamp.revision {
                     return Err(Error::runtime(
                         "work changed during export; rerun the command",
                     ));
                 }
-                for entry in work {
-                    let start = entry.started_at().max(begin);
-                    let stop = entry.ended_at().min(end);
-                    if start < stop {
-                        entries += 1;
-                        split_days(
-                            &mut segments,
-                            project,
-                            agreement.name(),
-                            entry.scope(),
-                            start,
-                            stop,
-                        )?;
-                    }
+                work.retain(|entry| entry.started_at() < end && entry.ended_at() > begin);
+                if work.is_empty() && agreement_id.is_none() {
+                    continue;
                 }
+                let entries = work.len();
+                let mut segments = Vec::with_capacity(entries);
+                for entry in work {
+                    split_days(
+                        &mut segments,
+                        project,
+                        agreement.name(),
+                        entry.scope(),
+                        entry.started_at().max(begin),
+                        entry.ended_at().min(end),
+                    )?;
+                }
+                segments.sort_by_key(|row| row.start);
+                let days = segments.chunk_by(|a, b| a.date == b.date).count();
+                let elapsed: i128 = segments.iter().map(Segment::elapsed_us).sum();
+                let day_minutes = days as i128 * minutes::US;
+                let half_hour = 30 * minutes::US;
+                let mut number = format!("{period} / {} / {}", client.name(), project.name());
+                let mut filename = format!(
+                    "{period}_{}__{}",
+                    client_files[client.name()],
+                    project_files[project.name()]
+                );
+                if agreement_files.len() > 1 {
+                    number.push_str(" / ");
+                    number.push_str(agreement.name());
+                    filename.push_str("__");
+                    filename.push_str(&agreement_files[agreement.name()]);
+                }
+                filename.push_str("_Timesheet.pdf");
+                let sheet = Sheet {
+                    number,
+                    period: month.strftime("%B %Y").to_string(),
+                    issued,
+                    sender: &settings.sender,
+                    client: client.name(),
+                    address: settings
+                        .clients
+                        .get(client.name())
+                        .map_or(&[], Vec::as_slice),
+                    project: project.name(),
+                    agreement: agreement.name(),
+                    timezone: zone.iana_name().expect("project uses an IANA zone"),
+                    rows: minutes::display(&segments)?,
+                    days,
+                    entries,
+                    total: minutes::format(elapsed / minutes::US),
+                    average: if days == 0 {
+                        "-".into()
+                    } else {
+                        minutes::format((elapsed + day_minutes / 2) / day_minutes)
+                    },
+                    billable: minutes::format((elapsed + half_hour / 2) / half_hour * 30),
+                };
+                render(&sheet, &template, output, &filename)?;
+                generated = true;
             }
         }
-        if segments.is_empty() {
-            continue;
-        }
-        segments.sort_by_key(|row| (row.date, row.start));
-        let days = segments.chunk_by(|a, b| a.date == b.date).count();
-        let elapsed: i128 = segments.iter().map(Segment::elapsed_us).sum();
-        let day_minutes = days as i128 * minutes::US;
-        let half_hour = 30 * minutes::US;
-        let mut number = format!("{period} / {}", client.name());
-        let mut filename = format!("{period}_{}", client_files[client.name()]);
-        if project_id.is_some() {
-            let name = segments[0].project.name();
-            let project_files = file_parts(projects.map(model::Project::name));
-            number.push_str(" / ");
-            number.push_str(name);
-            filename.push_str("__");
-            filename.push_str(&project_files[name]);
-        }
-        filename.push_str("_Timesheet.pdf");
-        let sheet = Sheet {
-            number,
-            period: month.strftime("%B %Y").to_string(),
-            issued,
-            sender: &settings.sender,
-            client: client.name(),
-            address: settings
-                .clients
-                .get(client.name())
-                .map_or(&[], Vec::as_slice),
-            rows: minutes::display(&segments)?,
-            days,
-            entries,
-            total: minutes::format(elapsed / minutes::US),
-            average: minutes::format((elapsed + day_minutes / 2) / day_minutes),
-            billable: minutes::format((elapsed + half_hour / 2) / half_hour * 30),
-        };
-        render(&sheet, &template, output, &filename)?;
-        generated = true;
     }
     if !generated {
         app::line(format_args!("No completed work for {period}."))?;
@@ -187,7 +215,7 @@ pub(super) fn export(
 }
 
 // Include all siblings, even for a single export, so the batch and individual
-// commands agree. Reserve "__" for the client/project boundary and "~" for
+// commands agree. Reserve "__" for component boundaries and "~" for
 // names that would otherwise collide on a case-insensitive filesystem.
 fn file_parts<'a>(names: impl Iterator<Item = &'a str>) -> BTreeMap<&'a str, String> {
     let mut counts = BTreeMap::new();
@@ -205,8 +233,9 @@ fn file_parts<'a>(names: impl Iterator<Item = &'a str>) -> BTreeMap<&'a str, Str
         parts.insert(name, part);
     }
     for (name, part) in &mut parts {
-        if part.is_empty() || part.len() > 100 || counts[&part.to_lowercase()] > 1 {
-            part.truncate(part.floor_char_boundary(100));
+        // Three components with optional 13-byte suffixes must fit in 255 bytes.
+        if part.is_empty() || part.len() > 63 || counts[&part.to_lowercase()] > 1 {
+            part.truncate(part.floor_char_boundary(63));
             let digest = format!("{:x}", Sha256::digest(name.as_bytes()));
             part.push('~');
             part.push_str(&digest[..12]);
@@ -294,7 +323,7 @@ fn render(sheet: &Sheet<'_>, template: &str, output: &Path, filename: &str) -> R
     app::line(format_args!(
         "{} · {} · Total time {} · Billable time {}",
         destination.display(),
-        sheet.client,
+        sheet.agreement,
         sheet.total,
         sheet.billable
     ))

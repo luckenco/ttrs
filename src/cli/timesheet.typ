@@ -7,9 +7,6 @@
   reference.slice(0, 59).join() + "…"
 } else { reference.join() }
 #let rows = sheet.rows
-#let first = rows.first()
-#let same-terms = rows.all(r => r.project == first.project and r.agreement == first.agreement)
-#let same-zone = rows.all(r => r.timezone == first.timezone)
 
 #set document(title: "Timesheet - " + sheet.client + " - " + sheet.period)
 #set text(font: ("New Computer Modern Mono", "DejaVu Sans Mono"), size: 11pt)
@@ -52,8 +49,9 @@ Prepared for: \
 #v(0.7em)
 #grid(
   columns: (auto, 1fr), gutter: 0.45em,
-  ..if same-terms { ([Project:], wrap(first.project), [Agreement:], wrap(first.agreement)) } else { () },
-  [Timezone:], if same-zone { first.timezone } else { [Local to each project] },
+  [Project:], wrap(sheet.project),
+  [Agreement:], wrap(sheet.agreement),
+  [Timezone:], sheet.timezone,
 )
 #v(1em)
 #align(center)[*Timesheet / #sheet.period*]
@@ -69,19 +67,16 @@ Prepared for: \
   s.matches(regex(".{1,600}(?: |$)|.{600}")).map(m => m.text)
 }
 #let cells = ()
+#if rows.len() == 0 {
+  cells.push(table.cell(rowspan: 2, breakable: false)[])
+  cells.push(table.cell(colspan: 5)[No completed work recorded for this agreement.])
+}
 #for (i, row) in rows.enumerate() {
   // Even a page-sized note can flow in bounded pieces. Only the first has hours.
   let parts = paragraphs(row.scope)
   for (j, part) in parts.enumerate() {
     let last = i == rows.len() - 1 and j == parts.len() - 1
-    let description = [
-      #if j == 0 and not same-terms {
-        text(size: 8.5pt, weight: "bold")[#wrap(row.project) / #wrap(row.agreement)]
-        if not same-zone { [ (#row.timezone)] }
-        linebreak()
-      }
-      #wrap(part)
-    ]
+    let description = wrap(part)
     // Span the summary with the last row's number so they move as a unit.
     cells.push(table.cell(rowspan: if last { 2 } else { 1 }, breakable: false, str(i + 1)))
     if j == 0 {

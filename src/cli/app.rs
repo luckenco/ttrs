@@ -669,7 +669,10 @@ pub(super) fn resolve_project(tracker: &Backend, reference: &str) -> Result<mode
     tracker.project(id).map_err(core_error)
 }
 
-fn resolve_agreement(tracker: &Backend, reference: &str) -> Result<model::ServiceAgreement, Error> {
+pub(super) fn resolve_agreement(
+    tracker: &Backend,
+    reference: &str,
+) -> Result<model::ServiceAgreement, Error> {
     let id = reference
         .strip_prefix("id:")
         .ok_or_else(|| Error::usage("agreement references must use id:<number>"))?
