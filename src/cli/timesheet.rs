@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     fs,
     io::{BufWriter, Write},
@@ -7,18 +8,27 @@ use std::{
 };
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tt::model;
 
 use super::{Error, TimesheetTarget, app, app::core_error, backend::Backend};
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Settings {
+    sender: Vec<String>,
+    clients: BTreeMap<String, Vec<String>>,
+}
 
 #[derive(Serialize)]
 struct Sheet<'a> {
     number: String,
     period: String,
     issued: Date,
+    sender: &'a [String],
     client: &'a str,
+    address: &'a [String],
     rows: Vec<Row<'a>>,
     days: usize,
     entries: usize,
@@ -60,6 +70,21 @@ pub(super) fn export(
     let issued = stamp.calculated_at.to_zoned(tracker.display_zone()).date();
     let month = parse_month(month, issued)?;
     let next = month.last_of_month().tomorrow().map_err(core_error)?;
+    let config = app::config_home()?;
+    let settings = match fs::read(config.join("timesheet.json")) {
+        Ok(data) => serde_json::from_slice::<Settings>(&data)
+            .map_err(|e| Error::usage(format!("timesheet.json: {e}")))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+        Err(e) => return Err(core_error(e)),
+    };
+    let template = match fs::read_to_string(config.join("timesheet.typ")) {
+        Ok(source) => Cow::Owned(source),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Cow::Borrowed(include_str!("timesheet.typ"))
+        }
+        Err(e) => return Err(core_error(e)),
+    };
+
     let period = month.strftime("%Y-%m").to_string();
     let client_files = file_parts(view.clients.iter().map(model::Client::name));
     let mut generated = false;
@@ -127,13 +152,18 @@ pub(super) fn export(
             number,
             period: month.strftime("%B %Y").to_string(),
             issued,
+            sender: &settings.sender,
             client: client.name(),
+            address: settings
+                .clients
+                .get(client.name())
+                .map_or(&[], Vec::as_slice),
             rows,
             days,
             entries,
             total,
         };
-        render(&sheet, output, &filename)?;
+        render(&sheet, &template, output, &filename)?;
         generated = true;
     }
     if !generated {
@@ -229,12 +259,12 @@ fn split_days<'a>(
     Ok(())
 }
 
-fn render(sheet: &Sheet<'_>, output: &Path, filename: &str) -> Result<(), Error> {
+fn render(sheet: &Sheet<'_>, template: &str, output: &Path, filename: &str) -> Result<(), Error> {
     let destination = output.join(filename);
     fs::create_dir_all(output).map_err(core_error)?;
     // Keep each client's data isolated. Never interpolate tracked text into Typst code.
     let temp = tempfile::tempdir().map_err(core_error)?;
-    fs::write(temp.path().join("main.typ"), include_str!("timesheet.typ")).map_err(core_error)?;
+    fs::write(temp.path().join("main.typ"), template).map_err(core_error)?;
     let mut data =
         BufWriter::new(fs::File::create(temp.path().join("sheet.json")).map_err(core_error)?);
     serde_json::to_writer(&mut data, sheet).map_err(core_error)?;

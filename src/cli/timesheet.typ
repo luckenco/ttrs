@@ -30,7 +30,12 @@
 
 #grid(
   columns: (1fr, 56%), column-gutter: 2em,
-  text(size: 15pt, weight: "bold")[Timesheet],
+  if sheet.sender.len() > 0 {
+    strong(sheet.sender.first())
+    for item in sheet.sender.slice(1) { linebreak(); item }
+  } else {
+    text(size: 15pt, weight: "bold")[Timesheet]
+  },
   box(width: 100%, stroke: rule, inset: 8pt)[
     #grid(columns: (auto, 1fr), gutter: 0.65em,
       [Reference:], wrap(short-reference),
@@ -42,6 +47,7 @@
 #v(1em)
 Prepared for: \
 *#wrap(sheet.client)*
+#for item in sheet.address { linebreak(); item }
 
 #v(0.7em)
 #grid(

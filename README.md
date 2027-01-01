@@ -110,6 +110,53 @@ sending: it appears in the PDF. Remote exports read completed history per
 agreement, so large histories can take longer. If work changes during a read,
 rerun the export.
 
+Optional `~/.config/tt/timesheet.json` (in the same directory as `timezone`):
+
+```json
+{
+  "sender": ["Your business", "Your name", "name@example.com"],
+  "clients": { "Acme": ["1 Example Street", "Berlin, Germany"] }
+}
+```
+
+For a custom layout, copy `src/cli/timesheet.typ` to `~/.config/tt/timesheet.typ`.
+Keep it self-contained: it compiles locally beside a temporary `sheet.json`
+containing just that client's report. The bundled layout repeats the table
+heading on each page and keeps the summary with the final row.
+
+### Automatic monthly export on macOS
+
+After installing `tt`, run this once to opt in. It schedules the previous month
+on the first at 09:00 local time while logged in. Use file-based credentials for
+remote access; launchd does not inherit interactive shell settings.
+
+```sh
+mkdir -p "$HOME/Library/LaunchAgents"
+agent="$HOME/Library/LaunchAgents/io.ttrs.timesheet.plist"
+cat > "$agent" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Label</key><string>io.ttrs.timesheet</string>
+  <key>ProgramArguments</key><array>
+    <string>$(command -v tt)</string><string>timesheet</string><string>--all</string>
+    <string>--output</string><string>$HOME/Timesheets</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>$(dirname "$(command -v typst)"):/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key><dict>
+    <key>Day</key><integer>1</integer><key>Hour</key><integer>9</integer>
+    <key>Minute</key><integer>0</integer>
+  </dict>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/tt-timesheet.log</string>
+</dict></plist>
+EOF
+launchctl bootstrap "gui/$(id -u)" "$agent"
+```
+
+To disable it, run `launchctl bootout "gui/$(id -u)/io.ttrs.timesheet"` and
+remove `~/Library/LaunchAgents/io.ttrs.timesheet.plist`.
+
 ## Worth knowing
 
 - Each project belongs to one client. One timer may run per client; different clients can overlap.
