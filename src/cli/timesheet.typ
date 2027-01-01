@@ -92,7 +92,7 @@ Prepared for: \
   }
 }
 #table(
-  columns: (3.3em, 4.3em, 1fr, 5.9em, 5.9em, 6.2em),
+  columns: (3.3em, 4.3em, 1fr, 4.5em, 4.5em, 4.9em),
   align: (left, left, left, right, right, right),
   stroke: none, inset: (x: 2pt, y: 5pt),
   table.header(
@@ -103,8 +103,10 @@ Prepared for: \
   table.cell(colspan: 5, inset: (top: 4pt), align: left)[
     #line(length: 100%, stroke: rule)
     #grid(columns: (1fr, auto), align: right, gutter: 0.6em,
-      [Working days], str(sheet.days), [Entries], str(sheet.entries))
+      [Total time], sheet.total, [Average per working day], sheet.average)
     #double-rule
-    #align(right)[*Total hours  #sheet.total*]
+    #grid(columns: (1fr, auto), align: (left + horizon, right + horizon),
+      text(size: 8pt)[Monthly total rounded to the nearest half hour.],
+      [*Billable time #sheet.billable*])
   ],
 )

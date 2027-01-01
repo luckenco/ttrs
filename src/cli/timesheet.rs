@@ -14,6 +14,8 @@ use tt::model;
 
 use super::{Error, TimesheetTarget, app, app::core_error, backend::Backend};
 
+mod minutes;
+
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Settings {
@@ -33,6 +35,18 @@ struct Sheet<'a> {
     days: usize,
     entries: usize,
     total: String,
+    average: String,
+    billable: String,
+}
+
+struct Segment<'a> {
+    project: &'a model::Project,
+    agreement: &'a str,
+    scope: String,
+    date: Date,
+    start: Timestamp,
+    stop: Timestamp,
+    tomorrow: Timestamp,
 }
 
 #[derive(Serialize)]
@@ -41,14 +55,10 @@ struct Row<'a> {
     agreement: &'a str,
     timezone: &'a str,
     date: Date,
-    scope: String,
+    scope: &'a str,
     from: String,
     to: String,
     duration: String,
-    #[serde(skip)]
-    start: Timestamp,
-    #[serde(skip)]
-    elapsed_us: i64,
 }
 
 pub(super) fn export(
@@ -92,7 +102,7 @@ pub(super) fn export(
         if client_id.is_some_and(|id| id != client.id()) {
             continue;
         }
-        let mut rows = Vec::new();
+        let mut segments = Vec::new();
         let mut entries = 0;
         let projects = view.projects.iter().filter(|p| p.client() == client.id());
         for project in projects.clone().filter(|p| {
@@ -120,7 +130,7 @@ pub(super) fn export(
                     if start < stop {
                         entries += 1;
                         split_days(
-                            &mut rows,
+                            &mut segments,
                             project,
                             agreement.name(),
                             entry.scope(),
@@ -131,16 +141,18 @@ pub(super) fn export(
                 }
             }
         }
-        if rows.is_empty() {
+        if segments.is_empty() {
             continue;
         }
-        rows.sort_by_key(|row| (row.date, row.start));
-        let days = rows.chunk_by(|a, b| a.date == b.date).count();
-        let total = app::duration_us(rows.iter().map(|r| i128::from(r.elapsed_us)).sum());
+        segments.sort_by_key(|row| (row.date, row.start));
+        let days = segments.chunk_by(|a, b| a.date == b.date).count();
+        let elapsed: i128 = segments.iter().map(Segment::elapsed_us).sum();
+        let day_minutes = days as i128 * minutes::US;
+        let half_hour = 30 * minutes::US;
         let mut number = format!("{period} / {}", client.name());
         let mut filename = format!("{period}_{}", client_files[client.name()]);
         if project_id.is_some() {
-            let name = rows[0].project;
+            let name = segments[0].project.name();
             let project_files = file_parts(projects.map(model::Project::name));
             number.push_str(" / ");
             number.push_str(name);
@@ -158,10 +170,12 @@ pub(super) fn export(
                 .clients
                 .get(client.name())
                 .map_or(&[], Vec::as_slice),
-            rows,
+            rows: minutes::display(&segments)?,
             days,
             entries,
-            total,
+            total: minutes::format(elapsed / minutes::US),
+            average: minutes::format((elapsed + day_minutes / 2) / day_minutes),
+            billable: minutes::format((elapsed + half_hour / 2) / half_hour * 30),
         };
         render(&sheet, &template, output, &filename)?;
         generated = true;
@@ -221,9 +235,15 @@ fn midnight(date: Date, zone: &TimeZone) -> Result<Timestamp, Error> {
     zone.to_timestamp(date.at(0, 0, 0, 0)).map_err(core_error)
 }
 
+impl Segment<'_> {
+    fn elapsed_us(&self) -> i128 {
+        i128::from(self.stop.as_microsecond() - self.start.as_microsecond())
+    }
+}
+
 // Split by local calendar day, but measure elapsed time on the absolute timeline.
 fn split_days<'a>(
-    rows: &mut Vec<Row<'a>>,
+    segments: &mut Vec<Segment<'a>>,
     project: &'a model::Project,
     agreement: &'a str,
     scope: &str,
@@ -236,23 +256,14 @@ fn split_days<'a>(
         let date = local.date();
         let tomorrow = midnight(date.tomorrow().map_err(core_error)?, zone)?;
         let stop = end.min(tomorrow);
-        let elapsed_us = stop.as_microsecond() - start.as_microsecond();
-        let to = if stop == tomorrow {
-            "24:00:00".into()
-        } else {
-            stop.to_zoned(zone.clone()).strftime("%T").to_string()
-        };
-        rows.push(Row {
-            project: project.name(),
+        segments.push(Segment {
+            project,
             agreement,
-            timezone: zone.iana_name().expect("project uses an IANA zone"),
-            date,
             scope: scope.to_owned(),
-            from: local.strftime("%T").to_string(),
-            to,
-            duration: app::duration_us(elapsed_us.into()),
+            date,
             start,
-            elapsed_us,
+            stop,
+            tomorrow,
         });
         start = stop;
     }
@@ -281,9 +292,10 @@ fn render(sheet: &Sheet<'_>, template: &str, output: &Path, filename: &str) -> R
     }
     pdf.persist(&destination).map_err(core_error)?;
     app::line(format_args!(
-        "{} · {} · Total time {}",
+        "{} · {} · Total time {} · Billable time {}",
         destination.display(),
         sheet.client,
-        sheet.total
+        sheet.total,
+        sheet.billable
     ))
 }

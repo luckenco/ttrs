@@ -104,7 +104,13 @@ and leave existing files alone.
 Reports use each project's billing timezone, including archived projects and
 replaced agreements. Midnight splits an entry into daily rows, not extra entries.
 Hours are elapsed time, so clock changes can make the displayed wall times differ
-from the duration. Totals use full precision before displaying whole seconds.
+from the duration. Times are displayed as HH:MM. Entry minutes reconcile to
+the whole minutes of tracked time, without changing the saved timestamps.
+The average is per distinct working date, rounded to the nearest minute.
+Billable time rounds the exact monthly report total once to the nearest half
+hour (15 and 45 minutes round up), never per entry or day. Check that this
+matches your agreement before invoicing. Each project-only report rounds
+independently; use a client report for a combined bill.
 Plans, running timers, prices and fees are excluded. Review scope text before
 sending: it appears in the PDF. Remote exports read completed history per
 agreement, so large histories can take longer. If work changes during a read,
@@ -122,7 +128,8 @@ Optional `~/.config/tt/timesheet.json` (in the same directory as `timezone`):
 For a custom layout, copy `src/cli/timesheet.typ` to `~/.config/tt/timesheet.typ`.
 Keep it self-contained: it compiles locally beside a temporary `sheet.json`
 containing just that client's report. The bundled layout repeats the table
-heading on each page and keeps the summary with the final row.
+heading on each page and keeps the summary with the final row. Templates can
+use `sheet.total`, `sheet.average` and `sheet.billable` (HH:MM).
 
 ### Automatic monthly export on macOS
 
