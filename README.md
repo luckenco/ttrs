@@ -78,6 +78,36 @@ tt budget --month 2026-11
 
 Timer IDs and entry IDs are separate, non-reusable identifiers. Inspect `tt status` or `tt entry list` before confirming recovery.
 
+## Monthly PDF timesheets
+
+Install the Typst CLI (tested with 0.15) and optionally New Computer Modern Mono
+for the invoice typeface. On macOS: `brew install typst` and
+`brew install --cask font-new-computer-modern`. Other commands do not need Typst.
+
+```sh
+tt timesheet --client "Acme" --month 2026-12
+tt timesheet --client id:1 --month previous --output ~/Timesheets
+```
+
+Choose a client by name or `id:1`. The default is the previous month in your
+display timezone. The A4 PDF is saved in the current directory or `--output`
+directory. Regenerating the same report replaces `2026-12_Acme_Timesheet.pdf`.
+Filenames and PDF references use
+names, not internal IDs. Spaces and punctuation become underscores in filenames.
+Ambiguous, empty or very long filename components get a short suffix derived
+from the name.
+Use separate directories for different workspaces. Empty months print a message
+and leave existing files alone.
+
+Reports use each project's billing timezone, including archived projects and
+replaced agreements. Midnight splits an entry into daily rows, not extra entries.
+Hours are elapsed time, so clock changes can make the displayed wall times differ
+from the duration. Totals use full precision before displaying whole seconds.
+Plans, running timers, prices and fees are excluded. Review scope text before
+sending: it appears in the PDF. Remote exports read completed history per
+agreement, so large histories can take longer. If work changes during a read,
+rerun the export.
+
 ## Worth knowing
 
 - Each project belongs to one client. One timer may run per client; different clients can overlap.

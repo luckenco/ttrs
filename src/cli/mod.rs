@@ -5,6 +5,7 @@ mod backend;
 pub mod clap;
 mod maintenance;
 mod terms;
+mod timesheet;
 mod tui;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -99,6 +100,11 @@ pub enum Command {
     },
     Budget {
         month: Option<String>,
+    },
+    Timesheet {
+        client: String,
+        month: String,
+        output: std::path::PathBuf,
     },
     PlanList {
         agreement: String,

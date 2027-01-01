@@ -251,7 +251,7 @@ impl Backend {
         Ok(projection)
     }
 
-    fn overview(&self) -> Result<w::Overview> {
+    pub(super) fn overview(&self) -> Result<w::Overview> {
         if let Some(view) = self.overview.borrow().as_ref() {
             return Ok(view.clone());
         }

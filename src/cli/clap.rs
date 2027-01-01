@@ -40,6 +40,19 @@ impl TargetArgs {
 }
 
 #[derive(Args)]
+struct TimesheetArgs {
+    /// Client name or id:<number>, across all projects.
+    #[arg(short, long)]
+    client: String,
+    /// YYYY-MM, or "previous" relative to the display timezone.
+    #[arg(long, default_value = "previous")]
+    month: String,
+    /// Output directory. Regenerating a report replaces its PDF.
+    #[arg(short, long, default_value = ".")]
+    output: PathBuf,
+}
+
+#[derive(Args)]
 struct AgreementTermsArgs {
     /// Hourly price, or a retainer's overage rate, with up to six decimal places.
     #[arg(long, visible_alias = "hourly-rate", required_unless_present = "fee")]
@@ -121,6 +134,8 @@ enum TopCommand {
         #[arg(long)]
         month: Option<String>,
     },
+    /// Export completed work to monthly PDF timesheets using Typst.
+    Timesheet(TimesheetArgs),
     /// Manage existing reservations. Add them with log.
     Plan {
         #[command(subcommand)]
@@ -531,6 +546,11 @@ impl Command {
                 command: EntryCommand::Delete { id, yes },
             }) => Self::EntryDelete { id, yes },
             Some(TopCommand::Budget { month }) => Self::Budget { month },
+            Some(TopCommand::Timesheet(args)) => Self::Timesheet {
+                client: args.client,
+                month: args.month,
+                output: args.output,
+            },
             Some(TopCommand::Plan {
                 command: PlanCommand::List { agreement },
             }) => Self::PlanList { agreement },
