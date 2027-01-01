@@ -113,7 +113,7 @@ pub(super) fn display<'a>(segments: &'a [Segment<'_>]) -> Result<Vec<Row<'a>>, E
                     .iana_name()
                     .expect("project uses an IANA zone"),
                 date: segment.date,
-                scope: &segment.scope,
+                scope: segment.scope,
                 from: clock(segment, step.start)?,
                 to: clock(segment, step.stop)?,
                 duration: format(step.stop - step.start),

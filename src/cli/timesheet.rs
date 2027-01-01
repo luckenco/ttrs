@@ -45,7 +45,7 @@ struct Sheet<'a> {
 struct Segment<'a> {
     project: &'a model::Project,
     agreement: &'a str,
-    scope: String,
+    scope: &'a str,
     date: Date,
     start: Timestamp,
     stop: Timestamp,
@@ -126,7 +126,8 @@ pub(super) fn export(
                 .filter(|a| a.project() == project.id())
                 .collect();
             agreements.sort_unstable_by_key(|a| a.effective_on());
-            let agreement_files = file_parts(agreements.iter().map(|a| a.name()));
+            let agreement_files =
+                (agreements.len() > 1).then(|| file_parts(agreements.iter().map(|a| a.name())));
             let mut agreements = agreements.into_iter().peekable();
             while let Some(agreement) = agreements.next() {
                 if agreement.effective_on() >= next {
@@ -149,19 +150,7 @@ pub(super) fn export(
                 if work.is_empty() && agreement_id.is_none() {
                     continue;
                 }
-                let entries = work.len();
-                let mut segments = Vec::with_capacity(entries);
-                for entry in work {
-                    split_days(
-                        &mut segments,
-                        project,
-                        agreement.name(),
-                        entry.scope(),
-                        entry.started_at().max(begin),
-                        entry.ended_at().min(end),
-                    )?;
-                }
-                segments.sort_by_key(|row| row.start);
+                let segments = split_days(&work, project, agreement.name(), begin..end)?;
                 let days = segments.chunk_by(|a, b| a.date == b.date).count();
                 let elapsed: i128 = segments.iter().map(Segment::elapsed_us).sum();
                 let day_minutes = days as i128 * minutes::US;
@@ -172,11 +161,11 @@ pub(super) fn export(
                     client_files[client.name()],
                     project_files[project.name()]
                 );
-                if agreement_files.len() > 1 {
+                if let Some(files) = &agreement_files {
                     number.push_str(" / ");
                     number.push_str(agreement.name());
                     filename.push_str("__");
-                    filename.push_str(&agreement_files[agreement.name()]);
+                    filename.push_str(&files[agreement.name()]);
                 }
                 filename.push_str("_Timesheet.pdf");
                 let sheet = Sheet {
@@ -194,7 +183,7 @@ pub(super) fn export(
                     timezone: zone.iana_name().expect("project uses an IANA zone"),
                     rows: minutes::display(&segments)?,
                     days,
-                    entries,
+                    entries: work.len(),
                     total: minutes::format(elapsed / minutes::US),
                     average: if days == 0 {
                         "-".into()
@@ -272,31 +261,34 @@ impl Segment<'_> {
 
 // Split by local calendar day, but measure elapsed time on the absolute timeline.
 fn split_days<'a>(
-    segments: &mut Vec<Segment<'a>>,
+    work: &'a [model::TimeEntry],
     project: &'a model::Project,
     agreement: &'a str,
-    scope: &str,
-    mut start: Timestamp,
-    end: Timestamp,
-) -> Result<(), Error> {
+    month: std::ops::Range<Timestamp>,
+) -> Result<Vec<Segment<'a>>, Error> {
     let zone = project.billing_timezone();
-    while start < end {
-        let local = start.to_zoned(zone.clone());
-        let date = local.date();
-        let tomorrow = midnight(date.tomorrow().map_err(core_error)?, zone)?;
-        let stop = end.min(tomorrow);
-        segments.push(Segment {
-            project,
-            agreement,
-            scope: scope.to_owned(),
-            date,
-            start,
-            stop,
-            tomorrow,
-        });
-        start = stop;
+    let mut segments = Vec::with_capacity(work.len());
+    for entry in work {
+        let mut start = entry.started_at().max(month.start);
+        let end = entry.ended_at().min(month.end);
+        while start < end {
+            let date = start.to_zoned(zone.clone()).date();
+            let tomorrow = midnight(date.tomorrow().map_err(core_error)?, zone)?;
+            let stop = end.min(tomorrow);
+            segments.push(Segment {
+                project,
+                agreement,
+                scope: entry.scope(),
+                date,
+                start,
+                stop,
+                tomorrow,
+            });
+            start = stop;
+        }
     }
-    Ok(())
+    segments.sort_by_key(|row| row.start);
+    Ok(segments)
 }
 
 fn render(sheet: &Sheet<'_>, template: &str, output: &Path, filename: &str) -> Result<(), Error> {
