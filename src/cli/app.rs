@@ -170,10 +170,10 @@ pub(super) fn run(command: Command) -> Result<(), Error> {
             line(format_args!("Deleted {} (id:{}).", entry.scope(), id))
         }
         Command::Timesheet {
-            client,
+            target,
             month,
             output,
-        } => super::timesheet::export(&tracker, &client, &month, &output),
+        } => super::timesheet::export(&tracker, target, &month, &output),
         Command::Budget { month } => {
             let reference = tracker.reference_time().map_err(core_error)?;
             let month = match month {
@@ -659,7 +659,7 @@ pub(super) fn resolve_client(tracker: &Backend, reference: &str) -> Result<model
     tracker.client(id).map_err(core_error)
 }
 
-fn resolve_project(tracker: &Backend, reference: &str) -> Result<model::Project, Error> {
+pub(super) fn resolve_project(tracker: &Backend, reference: &str) -> Result<model::Project, Error> {
     let Some(id) = reference.strip_prefix("id:") else {
         return tracker.project_by_name(reference).map_err(core_error);
     };

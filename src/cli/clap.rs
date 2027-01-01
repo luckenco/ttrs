@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::{ArgGroup, Args, Parser, Subcommand, error::ErrorKind};
 
-use super::{Command, Error, Parse, TrackingTarget};
+use super::{Command, Error, Parse, TimesheetTarget, TrackingTarget};
 
 #[derive(Parser)]
 #[command(name = "tt", version, about = "Terminal time tracker")]
@@ -40,10 +40,17 @@ impl TargetArgs {
 }
 
 #[derive(Args)]
+#[command(group(ArgGroup::new("selection").required(true).args(["client", "project", "all"])))]
 struct TimesheetArgs {
     /// Client name or id:<number>, across all projects.
     #[arg(short, long)]
-    client: String,
+    client: Option<String>,
+    /// Project name or id:<number>, across all agreements.
+    #[arg(short, long)]
+    project: Option<String>,
+    /// One PDF per client with completed work.
+    #[arg(long)]
+    all: bool,
     /// YYYY-MM, or "previous" relative to the display timezone.
     #[arg(long, default_value = "previous")]
     month: String,
@@ -547,7 +554,12 @@ impl Command {
             }) => Self::EntryDelete { id, yes },
             Some(TopCommand::Budget { month }) => Self::Budget { month },
             Some(TopCommand::Timesheet(args)) => Self::Timesheet {
-                client: args.client,
+                target: match (args.client, args.project, args.all) {
+                    (Some(client), None, false) => TimesheetTarget::Client(client),
+                    (None, Some(project), false) => TimesheetTarget::Project(project),
+                    (None, None, true) => TimesheetTarget::All,
+                    _ => unreachable!("clap enforces one timesheet selection"),
+                },
                 month: args.month,
                 output: args.output,
             },

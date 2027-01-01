@@ -86,13 +86,15 @@ for the invoice typeface. On macOS: `brew install typst` and
 
 ```sh
 tt timesheet --client "Acme" --month 2026-12
-tt timesheet --client id:1 --month previous --output ~/Timesheets
+tt timesheet --project website --month 2026-12 --output ~/Timesheets
+tt timesheet --all --month previous --output ~/Timesheets
 ```
 
-Choose a client by name or `id:1`. The default is the previous month in your
-display timezone. The A4 PDF is saved in the current directory or `--output`
-directory. Regenerating the same report replaces `2026-12_Acme_Timesheet.pdf`.
-Filenames and PDF references use
+Choose one client, one project (names or `id:1`), or `--all`. The default is
+the previous month in your display timezone. Each client with completed work
+gets one A4 PDF in the current directory or `--output` directory. Regenerating
+the same report replaces `2026-12_Acme_Timesheet.pdf` (project-only:
+`2026-12_Acme__website_Timesheet.pdf`). Filenames and PDF references use
 names, not internal IDs. Spaces and punctuation become underscores in filenames.
 Ambiguous, empty or very long filename components get a short suffix derived
 from the name.

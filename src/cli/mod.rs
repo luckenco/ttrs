@@ -9,6 +9,13 @@ mod timesheet;
 mod tui;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TimesheetTarget {
+    Client(String),
+    Project(String),
+    All,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TrackingTarget {
     Project(String),
     Agreement(String),
@@ -102,7 +109,7 @@ pub enum Command {
         month: Option<String>,
     },
     Timesheet {
-        client: String,
+        target: TimesheetTarget,
         month: String,
         output: std::path::PathBuf,
     },
